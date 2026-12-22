@@ -440,12 +440,23 @@
     const res = evaluateDuplicates(val('artista'), val('titulo'), val('formato'), code.length >= 8 ? code : '');
     if (!res){ hide(); return null; }
 
-    const lines = res.rows.slice(0, 5).map(r =>
-      '<li><strong>' + escapeHtml(r.Artista||'') + '</strong> — ' + escapeHtml(r['Título']||'') +
-      ' (' + escapeHtml([r['Año'], r.Formato].filter(Boolean).join(', ')) + ')' +
-      (r.Propiedad ? ' · ' + escapeHtml(r.Propiedad) : '') +
-      (r['Ubicación'] ? ' · ' + escapeHtml(r['Ubicación']) : '') + '</li>'
-    ).join('');
+    const has = v => v !== undefined && v !== null && String(v).trim() !== '';
+    const lines = res.rows.slice(0, 5).map(r => {
+      const compra = [];
+      if (has(r['Lugar de Compra'])) compra.push('en ' + escapeHtml(String(r['Lugar de Compra']).trim()));
+      if (has(r['Año de Compra']))   compra.push('año ' + escapeHtml(String(r['Año de Compra']).trim()));
+      if (has(r.Precio))             compra.push('precio ' + escapeHtml(String(r.Precio).trim()));
+      const tuyo = [];
+      if (has(r.Propiedad))     tuyo.push('Propiedad: ' + escapeHtml(String(r.Propiedad).trim()));
+      if (has(r['Ubicación']))  tuyo.push('Ubicación: ' + escapeHtml(String(r['Ubicación']).trim()));
+      return '<li style="margin-bottom:8px;">' +
+        '<strong>' + escapeHtml(r.Artista||'') + '</strong> — ' + escapeHtml(r['Título']||'') +
+        ' (' + escapeHtml([r['Año'], r.Formato].filter(Boolean).join(', ')) + ')' +
+        (tuyo.length   ? '<br>' + tuyo.join(' · ') : '') +
+        (compra.length ? '<br>Comprado ' + compra.join(' · ') : '') +
+        (has(r.Notas)  ? '<br>Notas: ' + escapeHtml(String(r.Notas).trim()) : '') +
+        '</li>';
+    }).join('');
     const msg = {
       'exact':        '⚠️ <strong>Ya tienes esta edición exacta</strong> (mismo código de barras).',
       'title-nocode': '⚠️ <strong>Ya tienes un disco con este artista y título</strong> (sin código registrado: puede ser la misma edición).',
