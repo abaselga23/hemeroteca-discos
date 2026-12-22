@@ -74,6 +74,13 @@
     font-weight:600; margin-top:8px; font-size:.9rem;
   }
   details summary{cursor:pointer; font-weight:600; color:var(--accent-dark);}
+  .dup{
+    display:none; border-radius:10px; padding:10px 12px; font-size:.9rem;
+    margin-bottom:12px; line-height:1.4;
+  }
+  .dup.red{background:#fdeaea; border:2px solid #c0392b; color:#8e2318;}
+  .dup.amber{background:#fff6dd; border:1px solid #e0b84a; color:#7a5a08;}
+  .dup ul{margin:6px 0 0; padding-left:18px;}
   .warn{
     background:#fdf1e6; border:1px solid #e9c99a; color:#7a4a12;
     border-radius:10px; padding:10px 12px; font-size:.85rem; margin-bottom:16px;
@@ -103,7 +110,7 @@
   <div class="card">
     <h2>1. Código de barras</h2>
     <div class="scan-row">
-      <input id="barcode" inputmode="numeric" placeholder="Escribe o escanea el código">
+      <input id="barcode" inputmode="numeric" placeholder="Escribe o escanea el código" oninput="scheduleDupCheck()">
       <button class="btn-secondary" onclick="onScanClick()">📷</button>
     </div>
     <div id="scannerBox">
@@ -112,6 +119,7 @@
     </div>
     <button class="btn-main" onclick="doLookup()">🔍 Buscar disco</button>
     <div class="status" id="lookupStatus"></div>
+    <div class="dup dupbox" style="margin-top:10px;"></div>
     <div id="candidates"></div>
     <div id="noMatch" style="display:none;" class="muted">
       No se ha encontrado ese código.
@@ -122,10 +130,11 @@
 
   <div class="card">
     <h2>2. Datos del disco</h2>
+    <div class="dup dupbox"></div>
     <label>Artista</label>
-    <input id="artista">
+    <input id="artista" oninput="scheduleDupCheck()">
     <label>Título</label>
-    <input id="titulo">
+    <input id="titulo" oninput="scheduleDupCheck()">
     <div class="row">
       <div>
         <label>Año (publicación)</label>
@@ -133,10 +142,13 @@
       </div>
       <div>
         <label>Formato</label>
-        <input id="formato" list="formatos">
-        <datalist id="formatos">
-          <option value="Vinilo"><option value="CD"><option value="DVD">
-        </datalist>
+        <select id="formato" onchange="runDupCheck()">
+          <option value="">—</option>
+          <option value="Vinilo">Vinilo</option>
+          <option value="CD">CD</option>
+          <option value="DVD">DVD</option>
+        </select>
+        <div class="muted" id="formatoHint"></div>
       </div>
     </div>
     <label>Discográfica</label>
@@ -146,13 +158,11 @@
     <div class="row">
       <div>
         <label>Propiedad</label>
-        <input id="propiedad" list="propiedades">
-        <datalist id="propiedades"></datalist>
+        <input id="propiedad" autocomplete="off">
       </div>
       <div>
         <label>Ubicación</label>
-        <input id="ubicacion" list="ubicaciones">
-        <datalist id="ubicaciones"></datalist>
+        <input id="ubicacion" autocomplete="off">
       </div>
     </div>
     <label>Lugar de compra</label>
@@ -290,6 +300,7 @@
     document.getElementById('noMatch').style.display = 'none';
     if (!code){ setStatus('lookupStatus', 'Escribe o escanea un código primero.'); return; }
     setStatus('lookupStatus', 'Buscando "' + code + '"...');
+    const loadP = loadCollection();   // refresca la colección por si has añadido algo desde otro dispositivo
     try{
       const data = await jsonpCall({ action: 'lookup', barcode: code, pin: getPin() });
       if (!data.ok){
@@ -297,6 +308,8 @@
         setStatus('lookupStatus', 'Error: ' + data.error); return;
       }
       setStatus('lookupStatus', data.candidates.length + ' resultado(s).');
+      await loadP;
+      runDupCheck();   // avisa ya si el código escaneado está en tu colección
       renderCandidates(data.candidates);
       if (data.candidates.length === 0){
         document.getElementById('discogsLink').href =
@@ -323,13 +336,129 @@
     });
   }
 
+  /* Traduce lo que dice Discogs/MusicBrainz ("Vinyl, LP, Album", "CD, Album",
+     '12" Vinyl'...) a los tres valores de tu hoja: Vinilo, CD o DVD. Se queda
+     con el primer formato que aparece, que es el soporte principal. */
+  function normFormat(raw){
+    const s = String(raw || '').toLowerCase();
+    if (!s) return '';
+    const pats = [
+      ['Vinilo', /vinyl|vinilo|\blp\b|\bep\b|shellac|flexi|\b(?:7|10|12)\s?(?:"|”|″|'')/],
+      ['CD',     /\bcd(?:-?r)?\b|\bsacd\b|\bhdcd\b/],
+      ['DVD',    /dvd/]
+    ];
+    let best = '', bestPos = Infinity;
+    pats.forEach(([name, re]) => {
+      const pos = s.search(re);
+      if (pos >= 0 && pos < bestPos){ best = name; bestPos = pos; }
+    });
+    return best;
+  }
+
   function fillForm(c){
     document.getElementById('artista').value = c.artista || '';
     document.getElementById('titulo').value = c.titulo || '';
     document.getElementById('anio').value = c.anio || '';
-    document.getElementById('formato').value = c.formato || '';
+    const fmt = normFormat(c.formato);
+    document.getElementById('formato').value = fmt;
+    document.getElementById('formatoHint').textContent =
+      (!fmt && c.formato) ? 'La fuente dice "' + c.formato + '": elígelo tú.' : '';
     document.getElementById('discografica').value = c.discografica || '';
+    runDupCheck();
     document.getElementById('artista').scrollIntoView({behavior:'smooth', block:'center'});
+  }
+
+  /* ---------------- Aviso de disco duplicado ---------------- */
+  let collectionLoaded = false;
+  let dupTimer = null;
+
+  function normText(s){
+    return String(s || '').toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s*\(\d+\)\s*$/, '')          // Discogs pone "Prince (2)"
+      .replace(/&/g, ' and ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/^the /, '')
+      .trim();
+  }
+  function similar(a, b){
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    return short.length >= 4 && long.includes(short) && short.length / long.length >= 0.6;
+  }
+  // Para títulos ignoramos lo que va entre paréntesis/corchetes
+  // ("Abbey Road (Remastered)" = "Abbey Road"), salvo que sea todo el título.
+  function normTitle(s){
+    const stripped = normText(String(s || '').replace(/[\(\[][^\)\]]*[\)\]]/g, ' '));
+    return stripped || normText(s);
+  }
+  function findDuplicates(artista, titulo){
+    const na = normText(artista), nt = normTitle(titulo);
+    if (!na || !nt) return [];
+    return allRecords.filter(r =>
+      similar(na, normText(r.Artista)) && similar(nt, normTitle(r['Título']))
+    );
+  }
+
+  function scheduleDupCheck(){
+    clearTimeout(dupTimer);
+    dupTimer = setTimeout(runDupCheck, 400);
+  }
+
+  function digits(s){ return String(s || '').replace(/\D/g, ''); }
+  // UPC-A (12) y EAN-13 (13, con un 0 delante) son el mismo código
+  function sameCode(a, b){
+    a = a.replace(/^0+/, ''); b = b.replace(/^0+/, '');
+    return !!a && !!b && a === b;
+  }
+
+  // Decide si lo que vas a añadir ya está en tu colección.
+  //  - strong: mismo código de barras, o mismo artista+título+formato en un
+  //            disco antiguo sin código registrado (podría ser la misma edición).
+  //  - soft:   mismo título pero otro formato u otra edición (otro código).
+  function evaluateDuplicates(artista, titulo, formato, code){
+    const exact = code ? allRecords.filter(r => sameCode(digits(r['Código de barras']), code)) : [];
+    if (exact.length) return { level: 'strong', kind: 'exact', rows: exact };
+
+    const rows = findDuplicates(artista, titulo);
+    if (!rows.length) return null;
+
+    const unknown = rows.filter(r => !code || !digits(r['Código de barras']));
+    const sameFmt = unknown.filter(r => !formato || String(r.Formato || '').trim() === formato);
+    if (sameFmt.length) return { level: 'strong', kind: code ? 'title-nocode' : 'title', rows: sameFmt };
+
+    const allOtherCode = code && rows.every(r => digits(r['Código de barras']));
+    return { level: 'soft', kind: allOtherCode ? 'edition' : 'format', rows: rows };
+  }
+
+  async function runDupCheck(){
+    const boxes = document.querySelectorAll('.dupbox');
+    const hide = () => boxes.forEach(b => { b.style.display = 'none'; });
+    const code = digits(val('barcode'));
+    if (!collectionLoaded) await loadCollection();
+    const res = evaluateDuplicates(val('artista'), val('titulo'), val('formato'), code.length >= 8 ? code : '');
+    if (!res){ hide(); return null; }
+
+    const lines = res.rows.slice(0, 5).map(r =>
+      '<li><strong>' + escapeHtml(r.Artista||'') + '</strong> — ' + escapeHtml(r['Título']||'') +
+      ' (' + escapeHtml([r['Año'], r.Formato].filter(Boolean).join(', ')) + ')' +
+      (r.Propiedad ? ' · ' + escapeHtml(r.Propiedad) : '') +
+      (r['Ubicación'] ? ' · ' + escapeHtml(r['Ubicación']) : '') + '</li>'
+    ).join('');
+    const msg = {
+      'exact':        '⚠️ <strong>Ya tienes esta edición exacta</strong> (mismo código de barras).',
+      'title-nocode': '⚠️ <strong>Ya tienes un disco con este artista y título</strong> (sin código registrado: puede ser la misma edición).',
+      'title':        '⚠️ <strong>Ya tienes este disco en tu colección.</strong>',
+      'edition':      'ℹ️ Ya tienes este título, pero con otro código de barras (parece otra edición).',
+      'format':       'ℹ️ Ya tienes este título, pero en otro formato.'
+    }[res.kind];
+    boxes.forEach(b => {
+      b.className = 'dup dupbox ' + (res.level === 'strong' ? 'red' : 'amber');
+      b.innerHTML = msg + '<ul>' + lines + '</ul>';
+      b.style.display = 'block';
+    });
+    return res.level;
   }
 
   function escapeHtml(s){
@@ -376,10 +505,17 @@
       formato: val('formato'), discografica: val('discografica'),
       propiedad: val('propiedad'), ubicacion: val('ubicacion'),
       lugarCompra: val('lugarCompra'), anioCompra: val('anioCompra'),
-      precio: val('precio'), notas: val('notas')
+      precio: val('precio'), notas: val('notas'),
+      codigoBarras: digits(val('barcode'))
     };
     if (!record.artista || !record.titulo){
       setStatus('saveStatus', 'Pon al menos artista y título.'); return;
+    }
+    const dupLevel = await runDupCheck();
+    if (dupLevel === 'strong' &&
+        !confirm('Ya tienes este disco en tu colección. ¿Quieres añadirlo igualmente?')){
+      setStatus('saveStatus', 'No se ha añadido (ya lo tenías).');
+      return;
     }
     setStatus('saveStatus', 'Guardando...');
     const countBefore = allRecords.length;
@@ -397,6 +533,8 @@
         });
         document.getElementById('candidates').innerHTML = '';
         document.getElementById('noMatch').style.display = 'none';
+        document.querySelectorAll('.dupbox').forEach(b => { b.style.display = 'none'; });
+        document.getElementById('formatoHint').textContent = '';
         document.getElementById('barcode').focus();
       } else {
         setStatus('saveStatus', 'No se pudo confirmar el guardado — revisa tu hoja de cálculo.');
@@ -412,6 +550,7 @@
       const data = await jsonpCall({ action: 'list', pin: getPin() });
       if (!data.ok) return;
       allRecords = data.records || [];
+      collectionLoaded = true;
       refreshDatalists();
       renderCollection();
     }catch(err){ /* silencioso: se reintenta al abrir "ver colección" */ }
@@ -419,8 +558,6 @@
 
   function refreshDatalists(){
     const uniq = (key) => [...new Set(allRecords.map(r => (r[key]||'').toString().trim()).filter(Boolean))].sort();
-    fillDatalist('propiedades', uniq('Propiedad'));
-    fillDatalist('ubicaciones', uniq('Ubicación'));
     fillDatalist('lugares', uniq('Lugar de Compra'));
   }
   function fillDatalist(id, values){
