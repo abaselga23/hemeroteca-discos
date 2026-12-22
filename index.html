@@ -245,9 +245,12 @@
   }
 
   function getPin(){ return localStorage.getItem('ghdd_pin') || ''; }
+  // Pide el PIN y lo recuerda en este navegador. Devuelve true si se ha escrito uno.
   function askPin(){
-    const p = prompt('Este cuaderno está protegido con un PIN. Introdúcelo:');
-    if (p !== null){ localStorage.setItem('ghdd_pin', p); }
+    const p = prompt('Introduce tu PIN:');
+    if (p === null || p.trim() === '') return false;
+    localStorage.setItem('ghdd_pin', p.trim());
+    return true;
   }
 
   /* ---------------- Escaneo de cámara ---------------- */
@@ -314,7 +317,12 @@
     try{
       const data = await jsonpCall({ action: 'lookup', barcode: code, pin: getPin() });
       if (!data.ok){
-        if (data.error === 'PIN incorrecto'){ askPin(); setStatus('lookupStatus',''); return; }
+        if (data.error === 'PIN incorrecto'){
+          setStatus('lookupStatus', '');
+          if (askPin()) return doLookup();   // reintenta con el PIN nuevo
+          setStatus('lookupStatus', 'Hace falta el PIN para buscar.');
+          return;
+        }
         setStatus('lookupStatus', 'Error: ' + data.error); return;
       }
       setStatus('lookupStatus', data.candidates.length + ' resultado(s).');
@@ -378,12 +386,32 @@
     document.getElementById('anio').value = c.anio || '';
     const fmt = normFormat(c.formato);
     document.getElementById('formato').value = fmt;
-    document.getElementById('formatoHint').textContent =
-      (!fmt && c.formato) ? 'La fuente dice "' + c.formato + '": elígelo tú.' : '';
+    showFormatHint(c, fmt);
     document.getElementById('discografica').value = c.discografica || '';
     showCover(c.portada || c.miniatura || '');
     runDupCheck();
     document.getElementById('artista').scrollIntoView({behavior:'smooth', block:'center'});
+  }
+
+  // Debajo de Formato: lo que dice la fuente completo (con "Lipstick Red" etc.)
+  // y, si hay texto especial, un botón para pasarlo a Notas.
+  let currentExtra = '';
+  function showFormatHint(c, fmt){
+    currentExtra = c.extra || '';
+    const hint = document.getElementById('formatoHint');
+    if (!c.formato){ hint.innerHTML = ''; return; }
+    hint.innerHTML = escapeHtml((c.fuente || 'Fuente') + ': ' + c.formato) +
+      (!fmt ? ' — elígelo tú.' : '') +
+      (currentExtra
+        ? ' <a href="#" onclick="addExtraToNotes(); return false;" style="color:var(--accent-dark); font-weight:600;">➕ pasar "' +
+          escapeHtml(currentExtra) + '" a Notas</a>'
+        : '');
+  }
+  function addExtraToNotes(){
+    if (!currentExtra) return;
+    const n = document.getElementById('notas');
+    if (!n.value.includes(currentExtra)) n.value = (n.value ? n.value + ' · ' : '') + currentExtra;
+    toast('Añadido a notas');
   }
 
   // Muestra la portada mientras rellenas los datos (no se guarda en la hoja).
@@ -574,6 +602,7 @@
         document.getElementById('noMatch').style.display = 'none';
         document.querySelectorAll('.dupbox').forEach(b => { b.style.display = 'none'; });
         document.getElementById('formatoHint').textContent = '';
+        currentExtra = '';
         showCover('');
         document.getElementById('barcode').focus();
       } else {
@@ -585,10 +614,14 @@
   }
 
   /* ---------------- Colección / listado ---------------- */
-  async function loadCollection(){
+  async function loadCollection(retried){
     try{
       const data = await jsonpCall({ action: 'list', pin: getPin() });
-      if (!data.ok) return;
+      if (!data.ok){
+        // PIN ausente o incorrecto: lo pedimos una vez y reintentamos
+        if (data.error === 'PIN incorrecto' && !retried && askPin()) return loadCollection(true);
+        return;
+      }
       allRecords = data.records || [];
       collectionLoaded = true;
       refreshDatalists();
