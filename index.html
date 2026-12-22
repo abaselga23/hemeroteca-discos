@@ -119,7 +119,8 @@
   <div class="card">
     <h2>1. Código de barras</h2>
     <div class="scan-row">
-      <input id="barcode" inputmode="numeric" placeholder="Escribe o escanea el código" oninput="scheduleDupCheck()">
+      <input id="barcode" inputmode="numeric" placeholder="Código de barras o nº de catálogo" oninput="scheduleDupCheck()">
+      <button class="btn-secondary" id="kbBtn" onclick="toggleKeyboard()" title="Cambiar teclado">ABC</button>
       <button class="btn-secondary" onclick="onScanClick()">📷</button>
     </div>
     <div id="scannerBox">
@@ -313,6 +314,7 @@
     document.getElementById('noMatch').style.display = 'none';
     if (!code){ setStatus('lookupStatus', 'Escribe o escanea un código primero.'); return; }
     setStatus('lookupStatus', 'Buscando "' + code + '"...');
+    currentCandidateCatno = '';
     const loadP = loadCollection();   // refresca la colección por si has añadido algo desde otro dispositivo
     try{
       const data = await jsonpCall({ action: 'lookup', barcode: code, pin: getPin() });
@@ -339,10 +341,12 @@
     }
   }
 
-  function renderCandidates(list){
+  const PAGE_SIZE = 6;
+  function renderCandidates(list, shown){
+    shown = shown || PAGE_SIZE;
     const box = document.getElementById('candidates');
     box.innerHTML = '';
-    list.forEach((c) => {
+    list.slice(0, shown).forEach((c) => {
       const div = document.createElement('div');
       div.className = 'candidate';
       div.onclick = () => fillForm(c);
@@ -355,10 +359,17 @@
       div.style.alignItems = 'center';
       div.innerHTML = thumb + '<div><span class="src">' + c.fuente + '</span><br>' +
         '<strong>' + escapeHtml(c.artista) + '</strong> — ' + escapeHtml(c.titulo) + '<br>' +
-        '<span class="muted">' + escapeHtml(c.anio||'') + ' · ' + escapeHtml(c.formato||'') +
-        ' · ' + escapeHtml(c.discografica||'') + '</span></div>';
+        '<span class="muted">' + escapeHtml([c.anio, c.formato, c.discografica, c.pais, c.catno]
+          .filter(Boolean).join(' · ')) + '</span></div>';
       box.appendChild(div);
     });
+    if (list.length > shown){
+      const more = document.createElement('button');
+      more.className = 'btn-secondary btn-block';
+      more.textContent = 'Ver más resultados (' + (list.length - shown) + ')';
+      more.onclick = () => renderCandidates(list, list.length);
+      box.appendChild(more);
+    }
   }
 
   /* Traduce lo que dice Discogs/MusicBrainz ("Vinyl, LP, Album", "CD, Album",
@@ -387,6 +398,7 @@
     const fmt = normFormat(c.formato);
     document.getElementById('formato').value = fmt;
     showFormatHint(c, fmt);
+    currentCandidateCatno = (c.catno && String(c.catno).trim().toLowerCase() !== 'none') ? String(c.catno).trim() : '';
     document.getElementById('discografica').value = c.discografica || '';
     showCover(c.portada || c.miniatura || '');
     runDupCheck();
@@ -463,6 +475,25 @@
   }
 
   function digits(s){ return String(s || '').replace(/\D/g, ''); }
+
+  // Solo dígitos y 8 o más = código de barras. Cualquier otra cosa (corto o con letras) = nº de catálogo.
+  function parseCode(raw){
+    const v = String(raw || '').trim().replace(/\s+/g, ' ');
+    const compact = v.replace(/[\s-]/g, '');
+    if (/^\d{8,}$/.test(compact)) return { barcode: compact, catno: '' };
+    return { barcode: '', catno: v };
+  }
+  function normCat(s){ return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+  // Teclado numérico (rápido para códigos de barras) o de letras (para nº de catálogo con letras)
+  function toggleKeyboard(){
+    const inp = document.getElementById('barcode'), btn = document.getElementById('kbBtn');
+    const toText = inp.getAttribute('inputmode') === 'numeric';
+    inp.setAttribute('inputmode', toText ? 'text' : 'numeric');
+    btn.textContent = toText ? '123' : 'ABC';
+    inp.blur(); inp.focus();
+  }
+  let currentCandidateCatno = '';   // nº de catálogo de la edición elegida en Discogs/MusicBrainz
   // UPC-A (12) y EAN-13 (13, con un 0 delante) son el mismo código
   function sameCode(a, b){
     a = a.replace(/^0+/, ''); b = b.replace(/^0+/, '');
@@ -473,27 +504,41 @@
   //  - strong: mismo código de barras, o mismo artista+título+formato en un
   //            disco antiguo sin código registrado (podría ser la misma edición).
   //  - soft:   mismo título pero otro formato u otra edición (otro código).
-  function evaluateDuplicates(artista, titulo, formato, code){
+  function evaluateDuplicates(artista, titulo, formato, code, catnosRaw){
+    const catnos = (catnosRaw || []).map(normCat).filter(Boolean);
     const exact = code ? allRecords.filter(r => sameCode(digits(r['Código de barras']), code)) : [];
     if (exact.length) return { level: 'strong', kind: 'exact', rows: exact };
 
+    const hasCat = r => catnos.length && catnos.includes(normCat(r['Nº de catálogo']));
     const rows = findDuplicates(artista, titulo);
-    if (!rows.length) return null;
+    if (catnos.length){
+      const sameCat = rows.filter(hasCat);
+      if (sameCat.length) return { level: 'strong', kind: 'catno', rows: sameCat };
+    }
+    if (!rows.length){
+      // Sin coincidencia de título: ¿algún disco con ese mismo nº de catálogo? (puede ser otro sello)
+      const byCat = allRecords.filter(hasCat);
+      return byCat.length ? { level: 'soft', kind: 'catno-only', rows: byCat } : null;
+    }
 
-    const unknown = rows.filter(r => !code || !digits(r['Código de barras']));
+    // ¿Se puede comparar esta fila con lo que has escaneado? (código con código, catálogo con catálogo)
+    const comparable = r => (code && digits(r['Código de barras'])) || (catnos.length && normCat(r['Nº de catálogo']));
+    const scanned = code || catnos.length;
+    const unknown = rows.filter(r => !comparable(r));
     const sameFmt = unknown.filter(r => !formato || String(r.Formato || '').trim() === formato);
-    if (sameFmt.length) return { level: 'strong', kind: code ? 'title-nocode' : 'title', rows: sameFmt };
+    if (sameFmt.length) return { level: 'strong', kind: scanned ? 'title-nocode' : 'title', rows: sameFmt };
 
-    const allOtherCode = code && rows.every(r => digits(r['Código de barras']));
+    const allOtherCode = scanned && rows.every(comparable);
     return { level: 'soft', kind: allOtherCode ? 'edition' : 'format', rows: rows };
   }
 
   async function runDupCheck(){
     const boxes = document.querySelectorAll('.dupbox');
     const hide = () => boxes.forEach(b => { b.style.display = 'none'; });
-    const code = digits(val('barcode'));
+    const pc = parseCode(val('barcode'));
+    const catnos = [pc.catno].concat(currentCandidateCatno.split(/\s*[,;]\s*/)).filter(Boolean);
     if (!collectionLoaded) await loadCollection();
-    const res = evaluateDuplicates(val('artista'), val('titulo'), val('formato'), code.length >= 8 ? code : '');
+    const res = evaluateDuplicates(val('artista'), val('titulo'), val('formato'), pc.barcode, catnos);
     if (!res){ hide(); return null; }
 
     const has = v => v !== undefined && v !== null && String(v).trim() !== '';
@@ -515,9 +560,11 @@
     }).join('');
     const msg = {
       'exact':        '⚠️ <strong>Ya tienes esta edición exacta</strong> (mismo código de barras).',
+      'catno':        '⚠️ <strong>Ya tienes esta edición</strong> (mismo número de catálogo).',
+      'catno-only':   'ℹ️ Tienes un disco con ese mismo número de catálogo (puede ser de otro sello).',
       'title-nocode': '⚠️ <strong>Ya tienes un disco con este artista y título</strong> (sin código registrado: puede ser la misma edición).',
       'title':        '⚠️ <strong>Ya tienes este disco en tu colección.</strong>',
-      'edition':      'ℹ️ Ya tienes este título, pero con otro código de barras (parece otra edición).',
+      'edition':      'ℹ️ Ya tienes este título, pero con otro código o número de catálogo (parece otra edición).',
       'format':       'ℹ️ Ya tienes este título, pero en otro formato.'
     }[res.kind];
     boxes.forEach(b => {
@@ -573,7 +620,9 @@
       propiedad: val('propiedad'), ubicacion: val('ubicacion'),
       lugarCompra: val('lugarCompra'), anioCompra: val('anioCompra'),
       precio: val('precio'), notas: val('notas'),
-      codigoBarras: digits(val('barcode'))
+      // Van en columnas distintas. Si no escribes un nº de catálogo, se guarda el de la edición elegida.
+      codigoBarras: parseCode(val('barcode')).barcode,
+      numCatalogo: parseCode(val('barcode')).catno || currentCandidateCatno
     };
     if (!record.artista || !record.titulo){
       setStatus('saveStatus', 'Pon al menos artista y título.'); return;
@@ -603,6 +652,7 @@
         document.querySelectorAll('.dupbox').forEach(b => { b.style.display = 'none'; });
         document.getElementById('formatoHint').textContent = '';
         currentExtra = '';
+        currentCandidateCatno = '';
         showCover('');
         document.getElementById('barcode').focus();
       } else {
