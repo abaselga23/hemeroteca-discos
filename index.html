@@ -3,11 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Hemeroteca">
+<meta name="theme-color" content="#00665f">
 <title>La Gran Hemeroteca De Discos</title>
 <style>
   :root{
-    --bg:#faf7f2; --card:#ffffff; --ink:#2b2420; --muted:#8a7f74;
-    --accent:#b5482a; --accent-dark:#8f3820; --line:#e7dfd5; --ok:#3f7a4f;
+    --bg:#eef4f1; --card:#ffffff; --ink:#0f2d29; --muted:#6a8580;
+    --accent:#00665f; --accent-dark:#00413c; --line:#d3e3dd; --ok:#00665f; --lime:#cedc00;
   }
   *{box-sizing:border-box;}
   body{
@@ -16,10 +19,12 @@
     padding-bottom:60px;
   }
   header{
-    background:var(--accent); color:#fff; padding:18px 16px;
-    text-align:center; font-size:1.25rem; font-weight:700;
-    box-shadow:0 2px 6px rgba(0,0,0,.15);
+    background:var(--accent); color:#fff; padding:16px 16px;
+    text-align:center; font-size:1.2rem; font-weight:700;
+    border-bottom:4px solid var(--lime);
+    box-shadow:0 2px 6px rgba(0,0,0,.18);
   }
+  header img{width:34px; height:34px; border-radius:8px; vertical-align:middle; margin-right:8px;}
   header small{display:block; font-weight:400; font-size:.75rem; opacity:.85; margin-top:2px;}
   main{max-width:520px; margin:0 auto; padding:14px;}
   .card{
@@ -41,7 +46,8 @@
   }
   .btn-main{background:var(--accent); color:#fff; width:100%; margin-top:6px;}
   .btn-main:active{background:var(--accent-dark);}
-  .btn-secondary{background:#efe6db; color:var(--accent-dark);}
+  input:focus, select:focus, textarea:focus{outline:2px solid var(--lime); border-color:var(--accent);}
+  .btn-secondary{background:#dcebe5; color:var(--accent-dark);}
   .btn-block{width:100%; margin-top:8px;}
   .scan-row{display:flex; gap:8px; margin-top:4px;}
   .scan-row input{flex:1;}
@@ -49,9 +55,9 @@
   #reader{width:100%; border-radius:10px; overflow:hidden;}
   .candidate{
     border:1px solid var(--line); border-radius:10px; padding:10px 12px;
-    margin-top:8px; cursor:pointer; background:#fffaf4;
+    margin-top:8px; cursor:pointer; background:#f5faf8;
   }
-  .candidate:active{background:#f6ead9;}
+  .candidate:active{background:#dcebe5;}
   .candidate .src{
     display:inline-block; font-size:.7rem; font-weight:700; color:#fff;
     background:var(--accent); border-radius:6px; padding:1px 6px; margin-bottom:4px;
@@ -70,13 +76,13 @@
   th{color:var(--muted); font-weight:600;}
   .linkbtn{
     display:block; text-align:center; padding:10px; border-radius:9px;
-    background:#efe6db; color:var(--accent-dark); text-decoration:none;
+    background:#dcebe5; color:var(--accent-dark); text-decoration:none;
     font-weight:600; margin-top:8px; font-size:.9rem;
   }
   details summary{cursor:pointer; font-weight:600; color:var(--accent-dark);}
   .cover-thumb{
     width:56px; height:56px; object-fit:cover; border-radius:6px; flex:none;
-    background:#efe6db; border:1px solid var(--line);
+    background:#dcebe5; border:1px solid var(--line);
   }
   #coverPreview{display:none; text-align:center; margin-bottom:12px;}
   #coverPreview img{
@@ -100,7 +106,7 @@
 <body>
 
 <header>
-  🎵 La Gran Hemeroteca De Discos
+  <img src="apple-touch-icon.png" alt="" onerror="this.style.display='none'">La Gran Hemeroteca De Discos
   <small>Versión con cámara — conectada a tu Google Sheet</small>
 </header>
 
@@ -119,7 +125,7 @@
   <div class="card">
     <h2>1. Código de barras</h2>
     <div class="scan-row">
-      <input id="barcode" inputmode="numeric" placeholder="Código de barras o nº de catálogo" oninput="scheduleDupCheck()">
+      <input id="barcode" inputmode="numeric" placeholder="Código o nº de catálogo" oninput="scheduleDupCheck()">
       <button class="btn-secondary" id="kbBtn" onclick="toggleKeyboard()" title="Cambiar teclado">ABC</button>
       <button class="btn-secondary" onclick="onScanClick()">📷</button>
     </div>
