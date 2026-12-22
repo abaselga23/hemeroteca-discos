@@ -74,6 +74,15 @@
     font-weight:600; margin-top:8px; font-size:.9rem;
   }
   details summary{cursor:pointer; font-weight:600; color:var(--accent-dark);}
+  .cover-thumb{
+    width:56px; height:56px; object-fit:cover; border-radius:6px; flex:none;
+    background:#efe6db; border:1px solid var(--line);
+  }
+  #coverPreview{display:none; text-align:center; margin-bottom:12px;}
+  #coverPreview img{
+    width:150px; height:150px; object-fit:cover; border-radius:10px;
+    border:1px solid var(--line); box-shadow:0 2px 8px rgba(0,0,0,.15);
+  }
   .dup{
     display:none; border-radius:10px; padding:10px 12px; font-size:.9rem;
     margin-bottom:12px; line-height:1.4;
@@ -130,6 +139,7 @@
 
   <div class="card">
     <h2>2. Datos del disco</h2>
+    <div id="coverPreview"><img id="coverImg" alt="Portada" referrerpolicy="no-referrer"></div>
     <div class="dup dupbox"></div>
     <label>Artista</label>
     <input id="artista" oninput="scheduleDupCheck()">
@@ -328,10 +338,17 @@
       const div = document.createElement('div');
       div.className = 'candidate';
       div.onclick = () => fillForm(c);
-      div.innerHTML = '<span class="src">' + c.fuente + '</span><br>' +
+      const thumb = c.miniatura
+        ? '<img class="cover-thumb" referrerpolicy="no-referrer" src="' + escapeHtml(c.miniatura) +
+          '" alt="" onerror="this.style.display=\'none\'">'
+        : '';
+      div.style.display = 'flex';
+      div.style.gap = '10px';
+      div.style.alignItems = 'center';
+      div.innerHTML = thumb + '<div><span class="src">' + c.fuente + '</span><br>' +
         '<strong>' + escapeHtml(c.artista) + '</strong> — ' + escapeHtml(c.titulo) + '<br>' +
         '<span class="muted">' + escapeHtml(c.anio||'') + ' · ' + escapeHtml(c.formato||'') +
-        ' · ' + escapeHtml(c.discografica||'') + '</span>';
+        ' · ' + escapeHtml(c.discografica||'') + '</span></div>';
       box.appendChild(div);
     });
   }
@@ -364,8 +381,19 @@
     document.getElementById('formatoHint').textContent =
       (!fmt && c.formato) ? 'La fuente dice "' + c.formato + '": elígelo tú.' : '';
     document.getElementById('discografica').value = c.discografica || '';
+    showCover(c.portada || c.miniatura || '');
     runDupCheck();
     document.getElementById('artista').scrollIntoView({behavior:'smooth', block:'center'});
+  }
+
+  // Muestra la portada mientras rellenas los datos (no se guarda en la hoja).
+  function showCover(url){
+    const box = document.getElementById('coverPreview');
+    const img = document.getElementById('coverImg');
+    if (!url){ box.style.display = 'none'; img.removeAttribute('src'); return; }
+    img.onload  = () => { box.style.display = 'block'; };
+    img.onerror = () => { box.style.display = 'none'; };
+    img.src = url;
   }
 
   /* ---------------- Aviso de disco duplicado ---------------- */
@@ -546,6 +574,7 @@
         document.getElementById('noMatch').style.display = 'none';
         document.querySelectorAll('.dupbox').forEach(b => { b.style.display = 'none'; });
         document.getElementById('formatoHint').textContent = '';
+        showCover('');
         document.getElementById('barcode').focus();
       } else {
         setStatus('saveStatus', 'No se pudo confirmar el guardado — revisa tu hoja de cálculo.');
