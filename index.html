@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Hemeroteca">
-<meta name="theme-color" content="#00665f">
+<meta name="theme-color" content="#244a35">
 <title>La Gran Hemeroteca De Discos</title>
 <style>
   :root{
-    --bg:#eef4f1; --card:#ffffff; --ink:#0f2d29; --muted:#6a8580;
-    --accent:#00665f; --accent-dark:#00413c; --line:#d3e3dd; --ok:#00665f; --lime:#cedc00;
+    --bg:#f3f1ea; --card:#ffffff; --ink:#12261b; --muted:#7a7a6c;
+    --accent:#244a35; --accent-dark:#12261b; --line:#ddd8c6; --ok:#244a35; --lime:#c49a6c; --cognac:#8c5a2f;
   }
   *{box-sizing:border-box;}
   body{
@@ -46,8 +46,8 @@
   }
   .btn-main{background:var(--accent); color:#fff; width:100%; margin-top:6px;}
   .btn-main:active{background:var(--accent-dark);}
-  input:focus, select:focus, textarea:focus{outline:2px solid var(--lime); border-color:var(--accent);}
-  .btn-secondary{background:#dcebe5; color:var(--accent-dark);}
+  input:focus, select:focus, textarea:focus{outline:2px solid var(--cognac); border-color:var(--accent);}
+  .btn-secondary{background:#e6e0cf; color:var(--accent-dark);}
   .btn-block{width:100%; margin-top:8px;}
   .scan-row{display:flex; gap:8px; margin-top:4px;}
   .scan-row input{flex:1;}
@@ -55,9 +55,9 @@
   #reader{width:100%; border-radius:10px; overflow:hidden;}
   .candidate{
     border:1px solid var(--line); border-radius:10px; padding:10px 12px;
-    margin-top:8px; cursor:pointer; background:#f5faf8;
+    margin-top:8px; cursor:pointer; background:#f8f6ef;
   }
-  .candidate:active{background:#dcebe5;}
+  .candidate:active{background:#e6e0cf;}
   .candidate .src{
     display:inline-block; font-size:.7rem; font-weight:700; color:#fff;
     background:var(--accent); border-radius:6px; padding:1px 6px; margin-bottom:4px;
@@ -76,13 +76,13 @@
   th{color:var(--muted); font-weight:600;}
   .linkbtn{
     display:block; text-align:center; padding:10px; border-radius:9px;
-    background:#dcebe5; color:var(--accent-dark); text-decoration:none;
+    background:#e6e0cf; color:var(--accent-dark); text-decoration:none;
     font-weight:600; margin-top:8px; font-size:.9rem;
   }
   details summary{cursor:pointer; font-weight:600; color:var(--accent-dark);}
   .cover-thumb{
     width:56px; height:56px; object-fit:cover; border-radius:6px; flex:none;
-    background:#dcebe5; border:1px solid var(--line);
+    background:#e6e0cf; border:1px solid var(--line);
   }
   #coverPreview{display:none; text-align:center; margin-bottom:12px;}
   #coverPreview img{
@@ -134,6 +134,23 @@
       <button class="btn-secondary btn-block" onclick="stopScan()">Cerrar cámara</button>
     </div>
     <button class="btn-main" onclick="doLookup()">🔍 Buscar disco</button>
+    <details id="textSearch" style="margin-top:12px;">
+      <summary>🔎 ¿Sin código? Busca por artista y título</summary>
+      <div style="margin-top:8px;">
+        <label>Artista</label>
+        <input id="sArtista" autocomplete="off" onkeydown="if(event.key==='Enter')doTextSearch()">
+        <label>Título (o parte)</label>
+        <input id="sTitulo" autocomplete="off" onkeydown="if(event.key==='Enter')doTextSearch()">
+        <label>Formato</label>
+        <select id="sFormato">
+          <option value="">Cualquiera</option>
+          <option value="Vinilo">Vinilo</option>
+          <option value="CD">CD</option>
+          <option value="DVD">DVD</option>
+        </select>
+        <button class="btn-main" style="margin-top:10px;" onclick="doTextSearch()">🔍 Buscar por nombre</button>
+      </div>
+    </details>
     <div class="status" id="lookupStatus"></div>
     <div class="dup dupbox" style="margin-top:10px;"></div>
     <div id="candidates"></div>
@@ -188,7 +205,7 @@
     <div class="row">
       <div>
         <label>Año de compra</label>
-        <input id="anioCompra" inputmode="numeric">
+        <input id="anioCompra" inputmode="numeric" placeholder="año o ?">
       </div>
       <div>
         <label>Precio</label>
@@ -340,6 +357,38 @@
       if (data.candidates.length === 0){
         document.getElementById('discogsLink').href =
           'https://www.discogs.com/search/?q=' + encodeURIComponent(code) + '&type=release';
+        document.getElementById('noMatch').style.display = 'block';
+      }
+    }catch(err){
+      setStatus('lookupStatus', 'Error de conexión: ' + err);
+    }
+  }
+
+  async function doTextSearch(){
+    const artist = val('sArtista'), title = val('sTitulo'), format = val('sFormato');
+    document.getElementById('candidates').innerHTML = '';
+    document.getElementById('noMatch').style.display = 'none';
+    if (!artist && !title){ setStatus('lookupStatus', 'Escribe un artista o un título.'); return; }
+    setStatus('lookupStatus', 'Buscando "' + [artist, title].filter(Boolean).join(' — ') + '"...');
+    currentCandidateCatno = '';
+    const loadP = loadCollection();
+    try{
+      const data = await jsonpCall({ action: 'search', artist: artist, title: title, format: format, pin: getPin() });
+      if (!data.ok){
+        if (data.error === 'PIN incorrecto'){
+          setStatus('lookupStatus', '');
+          if (askPin()) return doTextSearch();
+          setStatus('lookupStatus', 'Hace falta el PIN para buscar.');
+          return;
+        }
+        setStatus('lookupStatus', 'Error: ' + data.error); return;
+      }
+      setStatus('lookupStatus', data.candidates.length + ' resultado(s). Elige tu edición mirando portada, país, año y nº de catálogo.');
+      await loadP;
+      renderCandidates(data.candidates);
+      if (data.candidates.length === 0){
+        document.getElementById('discogsLink').href =
+          'https://www.discogs.com/search/?q=' + encodeURIComponent((artist + ' ' + title).trim()) + '&type=release';
         document.getElementById('noMatch').style.display = 'block';
       }
     }catch(err){
@@ -650,7 +699,7 @@
         refreshDatalists();
         toast('✅ Añadido a tu colección');
         setStatus('saveStatus', '');
-        ['barcode','artista','titulo','anio','formato','discografica','notas'].forEach(id => {
+        ['barcode','sArtista','sTitulo','artista','titulo','anio','formato','discografica','notas'].forEach(id => {
           document.getElementById(id).value = '';
         });
         document.getElementById('candidates').innerHTML = '';
@@ -714,6 +763,9 @@
   document.getElementById('collectionDetails').addEventListener('toggle', function(){
     if (this.open && allRecords.length === 0) loadCollection();
   });
+
+  // Año de compra: arranca con el año actual (editable; se mantiene entre guardados).
+  document.getElementById('anioCompra').value = new Date().getFullYear();
 
   if (API_URL.startsWith('http')) loadCollection();
 </script>
